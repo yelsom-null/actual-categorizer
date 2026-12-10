@@ -7,6 +7,11 @@ const api = require("@actual-app/api");
 const SP = require("./statement-rules.js");
 
 const APPLY = process.argv.includes("--apply"), MAKE_RULES = process.argv.includes("--rules"), BANK_SYNC = process.argv.includes("--sync");
+// --recheck: also re-sort transactions sitting in "Refunds & other income" (older runs put any unmatched money-in there)
+const RECHECK = process.argv.includes("--recheck");
+const NEUTRAL = "Transfers (other side not in Actual)";   // your category for transfers whose other side isn't tracked in Actual
+// cleaned bank names too vague to learn a category from
+const GENERIC = /^(payment|automatic payment|returned payment|interest|interest charge|interest adjustment|cashback|cash redemption|deposit|withdrawal|transfer|check|capital one|zelle|venmo|paypal|atm)\b|^(deposit from|withdrawal to|to )/i;
 const stamp = () => new Date().toLocaleString();
 const CONFIG = path.join(__dirname, "settings.json");
 const WORK = { group: "Work", name: "Work expenses" };   // reimbursed work travel goes here and nets to zero when the company pays you back
@@ -69,39 +74,60 @@ function target(cat) {
     const list = await api.getTransactions(a.id, "2000-01-01", today);
     for (const t of list) {
       const rows = t.subtransactions && t.subtransactions.length ? [] : [t];   // leave split transactions alone
-      for (const r of rows) all.push({ raw: r, acct: a, id: r.id, date: r.date, amount: r.amount / 100, desc: r.imported_payee || r.payee_name || r.notes || "", accountType: creditRe.test(a.name) ? "credit" : "checking" });
+      for (const r of rows) all.push({ raw: r, acct: a, id: r.id, date: r.date, amount: r.amount / 100, desc: [r.imported_payee || r.payee_name || "", r.notes || ""].filter((x, i, a) => x && (i === 0 || x.toLowerCase() !== a[0].toLowerCase())).join(" | "), payeeKey: (r.imported_payee || "").toLowerCase().replace(/[^a-z& ]+/g, " ").replace(/\s+/g, " ").trim(), accountType: creditRe.test(a.name) ? "credit" : "checking" });
     }
   }
-  SP.categorizeAll(all, { household: cfg.household });
-  const todo = all.filter((t) => !t.raw.category && !t.raw.transfer_id && !t.acct.offbudget);
-
+  SP.categorizeAll(all, { household: cfg.household, noIncomeFallback: true, statelessTrips: true });
   const cats = await api.getCategories(), groups = await api.getCategoryGroups();
+  const catName = Object.fromEntries(cats.map((c) => [c.id, c.name]));
+  const refundsId = (cats.find((c) => c.name === "Refunds & other income") || {}).id;
+  const isTodo = (t) => !t.raw.transfer_id && !t.acct.offbudget && (!t.raw.category || (RECHECK && t.raw.category === refundsId));
+  const todo = all.filter(isTodo);
+
+  // learn from how you've already categorized the same payee: used when every earlier one agrees
+  const seen = {};
+  for (const t of all) {
+    if (isTodo(t) || !t.raw.category || t.raw.transfer_id || !t.payeeKey || GENERIC.test(t.payeeKey)) continue;
+    const n = catName[t.raw.category]; if (!n || /^(Starting Balances|Refunds & other income)$/.test(n)) continue;
+    const k = t.payeeKey + (t.raw.amount > 0 && t.accountType !== "credit" ? "+" : "-");   // money in to a bank account is learned separately
+    (seen[k] = seen[k] || {})[t.raw.category] = (seen[k][t.raw.category] || 0) + 1;
+  }
+  for (const t of todo) {
+    const h = t.payeeKey && seen[t.payeeKey + (t.raw.amount > 0 && t.accountType !== "credit" ? "+" : "-")];
+    const ids = h ? Object.keys(h) : [];
+    if (ids.length === 1) { t.learned = { id: ids[0], name: catName[ids[0]] }; t.category = "(learned)"; }
+  }
   const incomeGroup = groups.find((g) => g.is_income);
   // transfers between your own accounts: pair each money-out with a matching money-in on another account within 4 days
-  const XFER = /Transfer between own accounts|Card payment received|card payments|Household transfers in/;
-  const pool = todo.filter((t) => /Transfer between own accounts|Card payment received|Capital One card payments/.test(t.category));
+  // money-out side: own-account transfers, card payments, Zelle/P2P; money-in side: the same kinds, or anything still uncategorized
+  const OUT_OK = /Transfer between own accounts|Card payment received|card payments?$| card$|Zelle & P2P sent|Household transfers/;
+  const IN_OK = /Transfer between own accounts|Card payment received|Zelle & P2P received|Household transfers in|^Uncategorized$/;
+  const pool = todo.filter((t) => OUT_OK.test(t.category));
   const pairs = [], used = new Set();
   const dnum = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 864e5;
   for (const out of pool.filter((t) => t.raw.amount < 0).sort((a, b) => (a.date < b.date ? -1 : 1))) {
     let best = null;
     for (const inn of todo) {
-      if (used.has(inn.id) || inn.raw.amount !== -out.raw.amount || inn.acct.id === out.acct.id) continue;
+      if (used.has(inn.id) || inn.raw.amount !== -out.raw.amount || inn.acct.id === out.acct.id || !IN_OK.test(inn.category)) continue;
       const gap = Math.abs(dnum(inn.date) - dnum(out.date)); if (gap > 4) continue;
       if (!best || gap < best.gap) best = { inn, gap };
     }
     if (best) { used.add(best.inn.id); used.add(out.id); pairs.push([out, best.inn]); }
   }
+  const neutralId = (cats.find((c) => c.name === NEUTRAL) || {}).id;
   const plan = [], skipped = [];
   for (const t of todo) {
     if (used.has(t.id)) continue;
-    const tg = target(t.category);
+    let tg = t.learned ? { id: t.learned.id, name: t.learned.name, learned: true } : target(t.category);
+    // own-account transfer or card payment with no matching other side after 5 days: your neutral transfers category
+    if (!tg && /Transfer between own accounts|Card payment received/.test(t.category) && neutralId && dnum(today) - dnum(t.date) > 5) tg = { id: neutralId, name: NEUTRAL };
     if (!tg) { skipped.push(t); continue; }
     plan.push({ t, tg });
   }
 
   // report
   const report = [["Date", "Account", "Payee", "Amount", "Proposed category", "Group"]]
-    .concat(plan.map(({ t, tg }) => [t.date, t.acct.name, t.desc, (t.amount).toFixed(2), tg.name, tg.income ? (incomeGroup ? incomeGroup.name : "Income") : tg.group]))
+    .concat(plan.map(({ t, tg }) => [t.date, t.acct.name, t.desc, (t.amount).toFixed(2), tg.name + (tg.learned ? " (from your past choices)" : ""), tg.id ? (groups.find((g) => g.id === (cats.find((c) => c.id === tg.id) || {}).group_id) || {}).name || "" : tg.income ? (incomeGroup ? incomeGroup.name : "Income") : tg.group]))
     .concat(pairs.flatMap(([o, i]) => [[o.date, o.acct.name, o.desc, o.amount.toFixed(2), `Transfer to ${i.acct.name}`, ""], [i.date, i.acct.name, i.desc, i.amount.toFixed(2), `Transfer from ${o.acct.name}`, ""]]))
     .concat(skipped.map((t) => [t.date, t.acct.name, t.desc, (t.amount).toFixed(2), t.category === "Uncategorized" ? "(no match - categorize by hand)" : `(left alone: ${t.category})`, ""]));
   fs.writeFileSync(path.join(__dirname, "proposed-categories.csv"), report.map((r) => r.map(csvCell).join(",")).join("\n"));
@@ -131,9 +157,10 @@ function target(cat) {
     cats.push({ id, name: tg.name, group_id: gid }); return id;
   }
   const idFor = {};
-  for (const { tg } of plan) { const k = (tg.income ? "I:" : tg.group + ":") + tg.name; if (!idFor[k]) idFor[k] = await catId(tg); }
+  const keyOf = (tg) => tg.id ? "ID:" + tg.id : (tg.income ? "I:" : tg.group + ":") + tg.name;
+  for (const { tg } of plan) { const k = keyOf(tg); if (!idFor[k]) idFor[k] = tg.id || (await catId(tg)); }
   let done = 0;
-  for (const { t, tg } of plan) { await api.updateTransaction(t.id, { category: idFor[(tg.income ? "I:" : tg.group + ":") + tg.name] }); done++; }
+  for (const { t, tg } of plan) { await api.updateTransaction(t.id, { category: idFor[keyOf(tg)] }); done++; }
   console.log(`\nSet categories on ${done} transactions.`);
 
   // link transfer pairs: point the money-out side at the other account (Actual creates the linked money-in side),
@@ -141,7 +168,7 @@ function target(cat) {
   const payees = await api.getPayees(); let linked = 0;
   for (const [o, i] of pairs) {
     const tp = payees.find((p) => p.transfer_acct === i.acct.id); if (!tp) continue;
-    await api.updateTransaction(o.id, { payee: tp.id });
+    await api.updateTransaction(o.id, { payee: tp.id, category: null });
     const o2 = (await api.getTransactions(o.acct.id, o.date, o.date)).find((t) => t.id === o.id);
     if (!o2 || !o2.transfer_id) continue;
     await api.deleteTransaction(i.id);
@@ -150,9 +177,6 @@ function target(cat) {
   }
   if (pairs.length) console.log(`Linked ${linked} transfer pairs.`);
 
-  // let Work expenses run negative and roll over until the reimbursement arrives
-  const workId = idFor[WORK.group + ":" + WORK.name] || (findCat(WORK.name) || {}).id;
-  if (workId) { try { await api.setBudgetCarryover(today.slice(0, 7), workId, true); console.log("Work expenses: rollover turned on for this month."); } catch (e) {} }
 
   if (MAKE_RULES) {
     const existing = await api.getRules(); let made = 0;
@@ -163,7 +187,7 @@ function target(cat) {
       const cid = idFor[k] || (await catId(tg));
       const value = res.length === 1 ? res[0] : res.map((s) => `(?:${s})`).join("|");
       if (existing.some((r) => (r.actions || []).some((a) => a.field === "category" && a.value === cid))) continue;   // already has a rule for this category
-      await api.createRule({ stage: null, conditionsOp: "and", conditions: [{ field: "imported_payee", op: "matches", value }], actions: [{ op: "set", field: "category", value: cid }] });
+      await api.createRule({ stage: null, conditionsOp: "or", conditions: [{ field: "imported_payee", op: "matches", value }, { field: "notes", op: "matches", value }], actions: [{ op: "set", field: "category", value: cid }] });
       made++;
     }
     console.log(`Added ${made} rules so future bank syncs are categorized automatically.`);

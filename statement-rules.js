@@ -236,7 +236,7 @@
     "Fitness": "Health & personal care", "Medical, vision & pharmacy": "Health & personal care", "Dry cleaning": "Health & personal care", "Massage & personal care": "Health & personal care", "Supplements": "Health & personal care",
     "Gas": "Car", "EV charging": "Car", "Parking & tolls": "Car",
     "Entertainment - movies": "Entertainment", "Entertainment - events & outings": "Entertainment",
-    "Zelle & P2P sent": "Other spending", "Uncategorized": "Other spending",
+    "Zelle & P2P sent": "Other spending", "Taxes": "Other spending", "Uncategorized": "Other spending",
     "Mortgage / rent": "Fixed bills", "HOA": "Fixed bills", "Car loan": "Fixed bills", "Car insurance": "Fixed bills", "Pet insurance": "Fixed bills", "Phone": "Fixed bills", "Internet": "Fixed bills",
     "Water": "Fixed bills", "Natural gas": "Fixed bills", "Electric": "Fixed bills", "Trash": "Fixed bills",
     "Capital One card payments": "Debt payments", "Discover card": "Debt payments", "Citi card": "Debt payments", "Chase card": "Debt payments", "Amex card": "Debt payments", "Macy's card": "Debt payments",
@@ -248,9 +248,10 @@
   // [category, regex] — first match wins. Applied to the uppercase description.
   const RULES = [
     ["Interest earned", /MONTHLY INTEREST PAID|INTEREST PAID/],
-    ["Paycheck", /PAYROLL|DIRECT DEP|DIR DEP|ADV SALES/],
+    ["Paycheck", /PAYROLL|DIRECT DEP|DIR DEP|ADV SALES|VIASAT INC/],
     ["Transfer between own accounts", /(DEPOSIT FROM|WITHDRAWAL TO) (360|BILLS ONLY|CHECKING|SAVINGS)|^CREDIT XXXX|WITHDRAWAL TO\s*$|^DEPOSIT FROM\s*$|ONLINE TRANSFER|TRANSFER (TO|FROM) (CHK|SAV|CHECKING|SAVINGS)|\bXFER\b/],
-    ["Card payment received", /^(CAPITAL ONE )?MOBILE PYMT|PAYMENT THANK YOU|CASH BACK REWARD|RETURNED MOBILE ACH|AUTOPAY PAYMENT - THANK|ONLINE PAYMENT, THANK/],
+    ["Refunds & other income", /CASH BACK REWARD|CASH REDEMPTION|^CASHBACK\b|\bREFUND|\bREBATE/],
+    ["Card payment received", /^(CAPITAL ONE )?MOBILE PYMT|PAYMENT THANK YOU|RETURNED MOBILE ACH|AUTOPAY PAYMENT - THANK|AUTOMATIC PAYMENT - THANK|ONLINE PAYMENT, THANK|^RETURNED PAYMENT/],
     ["Discover card", /DISCOVER/],
     ["Capital One card payments", /CAPITAL ONE (MOBILE PMT|ONLINE PMT|CRCARDPMT)|CAPITAL ONE AUTOPAY/],
     ["Citi card", /CITI (CARD|AUTOPAY)|CITICARD/],
@@ -261,7 +262,8 @@
     ["Amazon store card", /AMZ_STORECRD|AMAZON STORE CARD/],
     ["Personal loan", /UPGRADE INC|SOFI LOAN|LENDINGCLUB|BEST EGG|PROSPER/],
     ["Afterpay", /AFTERPAY/], ["Klarna", /KLARNA/], ["Affirm", /AFFIRM/],
-    ["Card interest", /^INTEREST CHARGE|INTEREST CHARGE ON PURCHASES/],
+    ["Card interest", /^INTEREST CHARGE|INTEREST CHARGE ON PURCHASES|INTEREST CHARGE:|INTEREST ADJ|INTEREST DEBIT ADJ/],
+    ["Taxes", /IRS USATAXPYMT|IRS TAX|US TREASURY TAX|AZ DEPT OF REV|ARIZONA DEPT REV|FRANCHISE TAX/],
     ["Mortgage / rent", /VALON|MORTGAGE|MR COOPER|ROCKET MORT|RENT PAYMENT|APARTMENTS/],
     ["HOA", /HOMEOWNE|\bHOA\b/],
     ["Car loan", /AUTO LOAN|CAR LOAN|ECM LOAN|TESLA FINANCE|ALLY PAYMT/],
@@ -286,13 +288,13 @@
     ["Groceries - in store", /SPROUTS|TRADER JOE|FRYS|FRY'S|WM SUPERCENTER|WALMART|BASHAS|PUBLIX|WHOLEFDS|WHOLE FOODS|SAFEWAY|ALBERTSONS|COSTCO|SAMS CLUB|KROGER|ALDI|CARNICERIA|FOOD CITY|SMITHS/],
     ["Dining - delivery apps", /DOORDASH|\bDD \*|^DD |GRUBHUB|UBER \*?EATS|POSTMATES/],
     ["Coffee & juice", /DUTCH ?BROS|STARBUCKS|COFFEE|CAFETAL|PEETS|ROAST|NEKTER|JUICE|JAVA|DRIP-THRU|BLACK ROCK/],
-    ["Dining - fast food & quick service", /CULVERS|IN-N-OUT|FIVE GUYS|CHIPOTLE|PANERA|POTBELLY|JERSEY MIKES|CHICK-FIL-A|MCDONALDS|COOK OUT|PORTILLO|SUPER CHIX|CAVA|TACO|GOSAN|POKE|DOUGHNUT|DONUT|PASTRIES|PROOF BREAD|CHOOLAAH|AJO ALS|DTA-PM|IKE S LOVE|STORYS|GREEN CORNER|CARTEL|SUBWAY|WENDY|BURGER|PIZZA|PANDA|JACK IN THE BOX|SONIC|RAISING CANE|WINGSTOP|IKEA .*REST|CHIPS|GRILL|BBQ/],
+    ["Dining - fast food & quick service", /CULVERS|IN-N-OUT|FIVE GUYS|CHIPOTLE|PANERA|POTBELLY|JERSEY MIKES|CHICK-FIL-A|MCDONALD|COOK OUT|PORTILLO|SUPER CHIX|CAVA|TACO|GOSAN|POKE|DOUGHNUT|DONUT|PASTRIES|PROOF BREAD|CHOOLAAH|AJO ALS|DTA-PM|IKE S LOVE|STORYS|GREEN CORNER|CARTEL|SUBWAY|WENDY|BURGER|PIZZA|PIZZERIA|PANDA|JACK IN THE BOX|SONIC|RAISING CANE|WINGSTOP|IKEA .*REST|CHIPS|GRILL|BBQ/],
     ["Entertainment - events & outings", /PAINTBAR|CACTUS CORN|EVENTS|AMC BAR|TICKETMASTER|STUBHUB|ARIZONA STATE UNIVERSI/],
     ["Entertainment - movies", /\bAMC\b|HARKINS|CINEMARK|REGAL/],
     ["Dining - restaurants", /RESTAURANT|RISTORANTE|BISTRO|SUSHI|RAMEN|KITCHEN|CAFE|EGGSTASY|FLOWER CHILD|CHOPSHOP|SHABU|P\.F\.CHANG|MONELL|THE HORN|MATTS IN THE|BAROLO|ASSAGGIO|D VINE|CASA |CHEESERIE|^TST\*|^TST |^SQ \*?|^PY \*|DREAMLAND|RED MOUNTAIN|^WH /],
     ["Streaming & media", /NETFLIX|HULU|DISNEY|SPOTIFY|PRIME VIDEO|AMAZON PRIME|YOUTUBE|MAX\.COM|PEACOCK|PARAMOUNT/],
     ["Shopping - Amazon", /AMAZON|AMZN/],
-    ["Shopping - clothing & resale", /OLD NAVY|NORDSTROM|MARSHALLS|TJ MAXX|ROSS STORES|POSHMARK|VINTED|TIKTOK|SHEIN|H&M|ZARA|GAP |MACY'S|MACYS\.COM/],
+    ["Shopping - clothing & resale", /OLD NAVY|NORDSTROM|MARSHALLS|TJ MAXX|ROSS STORES|POSHMARK|VINTED|TIKTOK|SHEIN|H&M|ZARA|GAP |MACY'S|MACYS\.COM|MEN'?S WEARHOUSE/],
     ["Home improvement", /HOME DEPOT|LOWE'S|LOWES|ACE HARDWARE/],
     ["Shopping - Target & general", /TARGET|DOLLAR TREE|DOLLAR GENERAL/],
     ["Gifts", /GIFT CARD/],
@@ -300,7 +302,7 @@
     ["Video games", /PLAYSTATION|STEAMGAMES|XBOX|NINTENDO/],
     ["AI subscriptions", /OPENAI|ANTHROPIC|CHATGPT|CLAUDE/],
     ["Apple (iCloud, apps)", /APPLE\.COM|APPLE COM/],
-    ["Software", /GOOGLE WORKSPACE|MICROSOFT|ADOBE|DROPBOX/],
+    ["Software", /GOOGLE WORKSPACE|MICROSOFT|ADOBE|DROPBOX|ROCKET MONEY/],
     ["Credit monitoring", /EXPERIAN|CREDIT KARMA|TRANSUNION|EQUIFAX/],
     ["Fitness", /PLANET FITNESS|PERSPIRE|GYM|FITNESS|YOGA|PELOTON/],
     ["Medical, vision & pharmacy", /BANNER|VISIONWORKS|WALGREENS|CVS|PHARMACY|DENTAL|MEDICAL|CLINIC|HEALTH/],
@@ -309,11 +311,11 @@
     ["Supplements", /SOUL FOOD CULTURES|GNC|VITAMIN/],
     ["EV charging", /SUPERCHARGER|CHARGEPOINT|ELECTRIFY/],
     ["Gas", /CHEVRON|SHELL OIL|\bBP\b|EXXON|MOBIL|CIRCLE K FUEL|ARCO|VALERO|QT \d|PHILLIPS 66|MAVERIK/],
-    ["Zelle & P2P received", /ZELLE MONEY RECEIVED|VENMO CASHOUT|CASH APP.*RECEIVED/],
-    ["Zelle & P2P sent", /ZELLE MONEY SENT|VENMO|CASH APP\*|PAYPAL \*/],
+    ["Zelle & P2P received", /ZELLE MONEY RECEIVED|ZELLE (PAYMENT|TRANSFER) FROM|VENMO CASHOUT|CASH APP.*RECEIVED/],
+    ["Zelle & P2P sent", /ZELLE MONEY SENT|ZELLE (PAYMENT|TRANSFER) TO|VENMO|CASH APP\*|PAYPAL \*/],
   ];
 
-  function stateOf(desc) { const m = desc.toUpperCase().match(/\b([A-Z]{2})\s*$/); return m && STATES.has(m[1]) ? m[1] : null; }
+  function stateOf(desc) { const m = desc.toUpperCase().replace(/\s+\d{1,2}\/\d{1,2}\s*$/, "").match(/\b([A-Z]{2})\s*$/); return m && STATES.has(m[1]) ? m[1] : null; }
   function merchantKey(desc) {
     return desc.toUpperCase()
       .replace(/^((DIGITAL|DEBIT) )?CARD PURCHASE - |^ZELLE MONEY (SENT TO|RECEIVED FROM) |^WITHDRAWAL (FROM|TO) |^DEPOSIT FROM |^ELECTRONIC PAYMENT TO |^(SQ|TST|PY|IC|DD|SP|WH)\s*\*\s*/, "")
@@ -336,18 +338,18 @@
       if (!cat) for (const [c, re] of RULES) if (re.test(u)) { cat = c; break; }
       if (cat === "Card payment received" && t.amount < 0 && t.accountType !== "credit") cat = "Capital One card payments";
       if (cat === "Transfer between own accounts" && t.accountType === "credit") cat = "Uncategorized";
-      if (!cat) cat = t.amount > 0 ? "Refunds & other income" : "Uncategorized";
+      if (!cat) cat = t.amount > 0 && !ctx.noIncomeFallback ? "Refunds & other income" : "Uncategorized";
       if (t.accountType === "credit" && t.amount > 0 && CATS[cat] !== "Not counted" && cat !== "Card payment received") { /* refund on a card: keep the merchant's category so it nets out */ }
       t.autoCategory = cat; t.why = why;
     }
     // dining while traveling: out-of-home-state dining within 7 days of a travel charge in the same state
     const home = ctx.homeState || guessHomeState(txns);
-    const travel = txns.filter((t) => /hotels|rental cars|parking|activities/.test(t.autoCategory)).map((t) => ({ d: dayNum(t.date), s: stateOf(t.desc) })).filter((x) => x.s);
+    const travel = txns.filter((t) => /hotels|rental cars|parking|activities/.test(t.autoCategory)).map((t) => ({ d: dayNum(t.date), s: stateOf(t.desc) }));
     for (const t of txns) {
       if (CATS[t.autoCategory] === "Food" && /^(Dining|Coffee|Snacks|Groceries - in)/.test(t.autoCategory) && t.why !== "your rule") {
         const s = stateOf(t.desc); if (!s || s === home) continue;
         const d = dayNum(t.date);
-        if (travel.some((x) => x.s === s && Math.abs(x.d - d) <= 7)) t.autoCategory = "Food while traveling";
+        if (travel.some((x) => (x.s === s || (!x.s && ctx.statelessTrips)) && Math.abs(x.d - d) <= 7)) t.autoCategory = "Food while traveling";
       }
     }
     for (const t of txns) t.category = (ctx.overrides && ctx.overrides[t.id]) || t.autoCategory;
