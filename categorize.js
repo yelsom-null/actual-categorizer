@@ -178,6 +178,16 @@ function target(cat) {
   if (pairs.length) console.log(`Linked ${linked} transfer pairs.`);
 
 
+  // moves to or from accounts outside Actual aren't spending or income: budget each month's net amount back out of that category so it stays at zero
+  if (neutralId) {
+    const months = await api.getBudgetMonths(); let zeroed = 0;
+    for (const m of months.filter((m) => m <= today.slice(0, 7))) {
+      const c = (await api.getBudgetMonth(m)).categoryGroups.flatMap((g) => g.categories).find((c) => c.id === neutralId);
+      if (c && c.budgeted !== -c.spent) { await api.setBudgetAmount(m, neutralId, -c.spent); zeroed++; }
+    }
+    if (zeroed) console.log(`${NEUTRAL}: budget set to cancel out transfers in ${zeroed} month(s).`);
+  }
+
   if (MAKE_RULES) {
     const existing = await api.getRules(); let made = 0;
     const byTarget = {};
