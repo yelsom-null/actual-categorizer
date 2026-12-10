@@ -1,0 +1,5 @@
+node_modules/
+.actual-cache/
+proposed-categories.csv
+*.dat
+log.txt
